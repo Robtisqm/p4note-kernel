@@ -1,0 +1,14 @@
+--- a/drivers/media/mc/mc-device.c
++++ b/drivers/media/mc/mc-device.c
+@@ -579,7 +579,10 @@ static void __media_device_unregister_entity(struct media_entity *entity)
+ 	struct media_interface *intf;
+ 	struct media_pad *iter;
+ 
+-	ida_free(&mdev->entity_internal_idx, entity->internal_idx);
++	if (entity->internal_idx > 0) {
++		ida_free(&mdev->entity_internal_idx, entity->internal_idx);
++		entity->internal_idx = 0;
++	}
+ 
+ 	/* Remove all interface links pointing to this entity */
+ 	list_for_each_entry(intf, &mdev->interfaces, graph_obj.list) {

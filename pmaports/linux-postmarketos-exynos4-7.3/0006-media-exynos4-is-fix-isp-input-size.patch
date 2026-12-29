@@ -1,0 +1,183 @@
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-is-param.h
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-is-param.h
+@@ -994,7 +994,8 @@
+ unsigned int __get_pending_param_count(struct fimc_is *is);
+ 
+ int  __is_hw_update_params(struct fimc_is *is);
+-void __is_set_frame_size(struct fimc_is *is, struct v4l2_mbus_framefmt *mf);
++void __is_set_frame_size(struct fimc_is *is, struct v4l2_mbus_framefmt *sink,
++			 struct v4l2_mbus_framefmt *src);
+ void __is_set_sensor(struct fimc_is *is, int fps);
+ void __is_set_isp_aa_ae(struct fimc_is *is);
+ void __is_set_isp_flash(struct fimc_is *is, u32 cmd, u32 redeye);
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-is-param.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-is-param.c
+@@ -28,6 +28,7 @@
+ #include "fimc-is-errno.h"
+ #include "fimc-is-param.h"
+ #include "fimc-is-regs.h"
++#include "fimc-isp.h"
+ #include "fimc-is-sensor.h"
+ 
+ static void __hw_param_copy(void *dst, void *src)
+@@ -204,7 +205,8 @@
+ 	return ret;
+ }
+ 
+-void __is_set_frame_size(struct fimc_is *is, struct v4l2_mbus_framefmt *mf)
++void __is_set_frame_size(struct fimc_is *is, struct v4l2_mbus_framefmt *sink,
++			 struct v4l2_mbus_framefmt *src)
+ {
+ 	unsigned int index = is->config_index;
+ 	struct isp_param *isp;
+@@ -216,26 +218,25 @@
+ 	fd = &is->config[index].fd;
+ 
+ 	/* Update isp size info (OTF only) */
+-	isp->otf_input.width = mf->width;
+-	isp->otf_input.height = mf->height;
+-	isp->otf_output.width = mf->width;
+-	isp->otf_output.height = mf->height;
++	isp->otf_input.width = sink->width;
++	isp->otf_input.height = sink->height;
++	isp->otf_output.width = src->width;
++	isp->otf_output.height = src->height;
+ 	/* Update drc size info (OTF only) */
+-	drc->otf_input.width = mf->width;
+-	drc->otf_input.height = mf->height;
+-	drc->otf_output.width = mf->width;
+-	drc->otf_output.height = mf->height;
++	drc->otf_input.width = src->width;
++	drc->otf_input.height = src->height;
++	drc->otf_output.width = src->width;
++	drc->otf_output.height = src->height;
+ 	/* Update fd size info (OTF only) */
+-	fd->otf_input.width = mf->width;
+-	fd->otf_input.height = mf->height;
+-
+-	if (test_bit(PARAM_ISP_OTF_INPUT,
+-		      &is->config[index].p_region_index[0]))
+-		return;
+-
+-	/* Update field */
++	fd->otf_input.width = src->width;
++	fd->otf_input.height = src->height;
++
+ 	fimc_is_set_param_bit(is, PARAM_ISP_OTF_INPUT);
+ 	fimc_is_set_param_bit(is, PARAM_ISP_OTF_OUTPUT);
++	fimc_is_set_param_bit(is, PARAM_DRC_OTF_INPUT);
++	fimc_is_set_param_bit(is, PARAM_DRC_OTF_OUTPUT);
++	fimc_is_set_param_bit(is, PARAM_FD_OTF_INPUT);
++
+ 	fimc_is_set_param_bit(is, PARAM_DRC_OTF_INPUT);
+ 	fimc_is_set_param_bit(is, PARAM_DRC_OTF_OUTPUT);
+ 	fimc_is_set_param_bit(is, PARAM_FD_OTF_INPUT);
+@@ -680,8 +681,8 @@
+ 
+ 	isp->otf_input.cmd = OTF_INPUT_COMMAND_ENABLE;
+ 	if (!test_bit(PARAM_ISP_OTF_INPUT, p_index)) {
+-		isp->otf_input.width = DEFAULT_PREVIEW_STILL_WIDTH;
+-		isp->otf_input.height = DEFAULT_PREVIEW_STILL_HEIGHT;
++		isp->otf_input.width = DEFAULT_PREVIEW_STILL_WIDTH + FIMC_ISP_CAC_MARGIN_WIDTH;
++		isp->otf_input.height = DEFAULT_PREVIEW_STILL_HEIGHT + FIMC_ISP_CAC_MARGIN_HEIGHT;
+ 		fimc_is_set_param_bit(is, PARAM_ISP_OTF_INPUT);
+ 	}
+ 	if (is->sensor->test_pattern)
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-isp.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-isp.c
+@@ -236,9 +236,10 @@
+ 							&format);
+ 
+ 				isp->src_fmt = format.format;
+-				__is_set_frame_size(is, &isp->src_fmt);
++				__is_set_frame_size(is, &isp->sink_fmt, &isp->src_fmt);
+ 			} else {
+ 				isp->src_fmt = *mf;
++				__is_set_frame_size(is, &isp->sink_fmt, &isp->src_fmt);
+ 			}
+ 		} else {
+ 			ret = -EBUSY;
+@@ -263,6 +264,7 @@
+ 	fimc_is_mem_barrier();
+ 
+ 	if (on) {
++		__is_set_frame_size(is, &isp->sink_fmt, &isp->src_fmt);
+ 		if (__get_pending_param_count(is)) {
+ 			ret = fimc_is_itf_s_param(is, true);
+ 			if (ret < 0)
+@@ -672,7 +674,7 @@
+ 	isp->src_fmt.width = DEFAULT_PREVIEW_STILL_WIDTH;
+ 	isp->src_fmt.height = DEFAULT_PREVIEW_STILL_HEIGHT;
+ 	isp->src_fmt.code = MEDIA_BUS_FMT_SGRBG10_1X10;
+-	__is_set_frame_size(is, &isp->src_fmt);
++	__is_set_frame_size(is, &isp->sink_fmt, &isp->src_fmt);
+ }
+ 
+ int fimc_isp_subdev_create(struct fimc_isp *isp)
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-lite-reg.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-lite-reg.c
+@@ -83,7 +83,7 @@
+ void flite_hw_capture_start(struct fimc_lite *dev)
+ {
+ 	u32 cfg = readl(dev->regs + FLITE_REG_CIIMGCPT);
+-	cfg |= FLITE_REG_CIIMGCPT_IMGCPTEN;
++	cfg |= FLITE_REG_CIIMGCPT_IMGCPTEN | FLITE_REG_CIIMGCPT_CPT_FREN;
+ 	writel(cfg, dev->regs + FLITE_REG_CIIMGCPT);
+ }
+ 
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-reg.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-reg.c
+@@ -717,10 +717,10 @@
+ 		break;
+ 	case FIMC_BUS_TYPE_LCD_WRITEBACK_A:
+ 		cfg |= FIMC_REG_CIGCTRL_CAMIF_SELWB;
+-		fallthrough;
++		break;
+ 	case FIMC_BUS_TYPE_ISP_WRITEBACK:
+ 		if (fimc->variant->has_isp_wb)
+-			cfg |= FIMC_REG_CIGCTRL_CAMIF_SELWB;
++			cfg |= (FIMC_REG_CIGCTRL_CAMIF_SELWB | FIMC_REG_CIGCTRL_SELWB_A);
+ 		else
+ 			WARN_ONCE(1, "ISP Writeback input is not supported\n");
+ 		break;
+@@ -815,7 +815,7 @@
+ 		return 0;
+ 
+ 	ret = regmap_read(map, SYSREG_CAMBLK, &camblk_cfg);
+-	if (ret < 0 || ((camblk_cfg & 0x00700000) >> 20 != 0x3))
++	if (ret < 0)
+ 		return ret;
+ 
+ 	if (!WARN(fimc->id >= 3, "not supported id: %d\n", fimc->id))
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-isp-video.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-isp-video.c
+@@ -87,6 +87,9 @@
+ 		return 0;
+ 
+ 
++	ret = fimc_pipeline_call(&video->ve, set_stream, 1);
++	if (ret < 0)
++		return ret;
+
+ 	dma->cmd = DMA_OUTPUT_COMMAND_ENABLE;
+ 	dma->notify_dma_done = DMA_OUTPUT_NOTIFY_DMA_DONE_ENABLE;
+ 	dma->buffer_address = is->is_dma_p_region +
+@@ -108,9 +111,7 @@
+ 	if (ret < 0)
+ 		return ret;
+ 
+-	ret = fimc_pipeline_call(&video->ve, set_stream, 1);
+-	if (ret < 0)
+-		return ret;
++	fimc_is_hw_set_isp_buf_mask(is, video->buf_mask);
+ 
+ 	set_bit(ST_ISP_VID_CAP_STREAMING, &isp->state);
+ 	return ret;
+@@ -209,6 +210,7 @@
+ 			ivb->dma_addr[i] = vb2_dma_contig_plane_dma_addr(vb, i);
+ 			is->is_p_region->shared[32 + buf_index] =
+ 							ivb->dma_addr[i];
++			fimc_is_mem_barrier();
+ 
+ 			isp_dbg(2, &video->ve.vdev,
+ 				"dma_buf %d (%d/%d/%d) addr: %pad\n",

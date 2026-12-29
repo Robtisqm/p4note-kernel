@@ -1,0 +1,102 @@
+# p4note kernel 7.3.8 for postmarketOS — renamed to the generic exynos4 flavor.
+# Based on pmaports linux-postmarketos-exynos4 and the local 7.3.8 p4note tree.
+maintainer="p4note owner"
+pkgname=linux-exynos4
+pkgver=7.3.8
+pkgrel=1
+pkgdesc="Mainline 7.3.8 kernel for Samsung Exynos4 (p4note)"
+arch="armv7"
+_carch="arm"
+_flavor="${pkgname#linux-}"
+url="https://cdn.kernel.org/pub/linux/kernel/v7.x/"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps
+	pmb:cross-native
+	pmb:kconfigcheck-community
+	"
+makedepends="
+	bison
+	clang
+	elfutils-dev
+	findutils
+	flex
+	linux-headers
+	lld
+	llvm
+	openssl-dev
+	pahole
+	perl
+	postmarketos-installkernel
+	python3
+	xz
+	zstd
+"
+
+_config="config-$_flavor.$arch"
+source="
+	https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
+	$_config
+	0001-resolve_btfids-preserve-tag-and-parameter-names-when.patch
+	0002-arm-boot-compressed-raise-frame-limit-atags-to-fdt.patch
+	0004-media-mc-device-fix-ida_free-warning-on-double-unreg.patch
+	0005-exynos4-camera-mr28-drivers.patch
+	0006-media-exynos4-is-fix-isp-input-size.patch
+	0008-driver-core-fw_devlink-do-not-link-to-ancestor-device.patch
+	0009-ASoC-samsung-midas_wm1811-wait-for-FLL1-lock-before-.patch
+	0012-arm-dts-samsung-p4note-7.3.patch
+	0013-input-misc-isa1200-p4note-vibration.patch
+	0014-arm-dts-samsung-p4note-haptic-cpufreq-7.3.patch
+	0015-arm-dts-samsung-p4note-panel-rotation.patch
+	0016-arm-dts-samsung-p4note-cpu-gpu-opp-limits.patch
+	0017-gpu-drm-lima-optional-devfreq-polling-ms-property.patch
+	0018-phy-samsung-exynos4x12-prefer-device-mode-while-gadget-active.patch
+	0019-drm-exynos-set-panel-orientation-before-connector-registration.patch
+	0020-arm-dts-samsung-p4note-usb-device-mode-pins.patch
+"
+builddir="$srcdir/linux-$pkgver"
+
+prepare() {
+	default_prepare
+	cp -v "$srcdir/$_config" .config
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH="$_carch" LLVM=1 \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-exynos4" \
+		zImage modules dtbs
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+	make zinstall modules_install dtbs_install \
+		ARCH="$_carch" \
+		LLVM=1 \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_PATH="$pkgdir"/boot \
+		INSTALL_MOD_PATH="$pkgdir"/usr \
+		INSTALL_DTBS_PATH="$pkgdir/boot/dtbs"
+
+	install -D "$builddir"/include/config/kernel.release \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
+}
+sha512sums="
+0cd5712702e22cd123864b41c585f70f20ad02c3439b0a35fb29097b8b54e9426f8431ce254ffefcf6a67f0a82c4916267dac587fca595d0c5675017cd271f4d  linux-7.3.8.tar.xz
+015ff09a35d53fd0c6d66d1a0ecd2794ba125d950523a0723cc471a11e473da5d653c998d8c14ac86a76b34220831868c99edde1e678e44f09268fb555c19dae  config-exynos4.armv7
+245374b2d41771514774f729b577342f304c83437ef28cdf7b616c4d6421af7b33d72f0cda15ca1e50197019a71b50ef56393954ea4b98988882dd0a21cba5de  0001-resolve_btfids-preserve-tag-and-parameter-names-when.patch
+9e25e13ed843efcd662195e4f146f224ba80a0e7035fdaeb8975a844ea00e14408cc2d7bc18d15a08f45a774530e47a60600ecd50d9819ca602c20d027a24b58  0002-arm-boot-compressed-raise-frame-limit-atags-to-fdt.patch
+4f01ac1ab807368a8b2038ccade2c3612f0644a3cda0657af4f2e54feabd41c4bed7cd96e177adf3142cdc626e8dcbd09e4814d7ce69f86cbefc61d563491b3a  0004-media-mc-device-fix-ida_free-warning-on-double-unreg.patch
+60ec6042af2d7a3c97a106c93857866f07ce4c7c366b2b9ca0c38977cd3b705f171446752e32bc87d8afcc7068c43ecca44d008e3250f827623b305b3a687f13  0005-exynos4-camera-mr28-drivers.patch
+a154e2f8712ce5019eebfa595386ebeb6d0b67c1d84f0dc9ff77f1ae9f95ede4c17856788dfab268a69016e72f8ff4809018204cbde3d32a843201e0163d72a2  0006-media-exynos4-is-fix-isp-input-size.patch
+4592dad0c499b5986ccf7a61f862d7fdd8ace7635742069d348f12135cc9b1772abfb1e6748a68410fc4927259e22d9e270d734b8499134750d6c552065da836  0008-driver-core-fw_devlink-do-not-link-to-ancestor-device.patch
+27725a328b1eef286d3b682152c15b17b0ba005e335b288d912a5c5c96149cb6bc576c6468125c9bc0941efc3eb83103c891d48c51281db4b8613aa02e7cea67  0009-ASoC-samsung-midas_wm1811-wait-for-FLL1-lock-before-.patch
+b95c9c96c39aaa6776c428b0ab2ed1e15065d18750ac59dae45cb481d9fe0e7385bc2fbe1b8655f59cdeeb798d8d9d3906bb8aab436147de2b3cb17119764618  0012-arm-dts-samsung-p4note-7.3.patch
+d2bce45cadb91a49735f021e9206a6f5b40f3286c25fb08dc547f87fb08cfc0adb841231f1a9bae651412c8ff58712193d01ab2c05a53e8a15dd4d71ce57a384  0013-input-misc-isa1200-p4note-vibration.patch
+05b1ea8b683428c1221aef6a86f677c732f59907ae67beddf0dec743fb15abf764c027560f3c64c1db38b8c7197b2083fe5ae5e0031ff46de81659455c1c2f19  0014-arm-dts-samsung-p4note-haptic-cpufreq-7.3.patch
+0e15f7a817fe178156384b962607d7ffe732d6b1d4f16f300d0e8e3f0fbc441f88241bb63f5eb7e1d257d839da8a538a0964681b76d0a9f89869382e181804cc  0015-arm-dts-samsung-p4note-panel-rotation.patch
+abbab4ab34b3c15bd80069852844535f0cc0e9ad44d0c1cf6ea83de702dc8f4a255c881e46cb783f2771696daa3da2e91f8b714f5fa6be52c65329bf02918657  0016-arm-dts-samsung-p4note-cpu-gpu-opp-limits.patch
+17cef789b8ee089dd61766cfaa7132488f1a6e9b2448d92bd643e11adf28cface943278a444d40a55325d134b3aabdd7b348aadf4c1802f2973f6272157ce193  0017-gpu-drm-lima-optional-devfreq-polling-ms-property.patch
+176f899c5f3f6a9bc7ff61fe9fc2c4a9fe797eb6dcc4f064b00d1474ed6038f691281d355b9cde56581f8ca3c3fe4f3e6e9c7cc4f753e247f9f3840b0c5ea488  0018-phy-samsung-exynos4x12-prefer-device-mode-while-gadget-active.patch
+5b72c89546d993ba379bc2b4ed693c4031c5c64b6a55187cfdc4967f7c20e69b52f4028d22518a07ae2d96ae6e2b6dea63e11163b9471ff2f5897e9e07b81325  0019-drm-exynos-set-panel-orientation-before-connector-registration.patch
+1b9b89005d116799456b362e65cfd1ad479009d205fdfccc5bfb7ded4c9c33a7faf7c87b613df9a356017d75a53c30221b7c9a88f3c1d879b8c8443429bd54bb  0020-arm-dts-samsung-p4note-usb-device-mode-pins.patch
+"

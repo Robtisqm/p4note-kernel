@@ -1,0 +1,331 @@
+--- a/drivers/clk/samsung/clk-exynos4412-isp.c
++++ b/drivers/clk/samsung/clk-exynos4412-isp.c
+@@ -37,6 +37,29 @@ static const unsigned long exynos4x12_clk_isp_save[] __initconst = {
+ 	E4X12_GATE_ISP1,
+ };
+ 
++static const unsigned int exynos4x12_isp_mux_child_ids[] = {
++	CLK_ISP_DIV_ISP0,	/* parent: aclk200 */
++	CLK_ISP_DIV_MCUISP0,	/* parent: aclk400_mcuisp */
++};
++
++static void exynos4x12_isp_restore_parents(struct samsung_clk_provider *ctx)
++{
++	struct clk_hw *hw, *parent;
++	int i, index;
++
++	for (i = 0; i < ARRAY_SIZE(exynos4x12_isp_mux_child_ids); i++) {
++		hw = ctx->clk_data.hws[exynos4x12_isp_mux_child_ids[i]];
++		if (IS_ERR_OR_NULL(hw))
++			continue;
++		parent = clk_hw_get_parent(hw);
++		if (!parent)
++			continue;
++		index = clk_hw_get_parent_index(parent);
++		if (index >= 0)
++			clk_mux_ops.set_parent(parent, index);
++	}
++}
++
+ static struct samsung_div_clock exynos4x12_isp_div_clks[] = {
+ 	DIV(CLK_ISP_DIV_ISP0, "div_isp0", "aclk200", E4X12_DIV_ISP0, 0, 3),
+ 	DIV(CLK_ISP_DIV_ISP1, "div_isp1", "aclk200", E4X12_DIV_ISP0, 4, 3),
+@@ -105,6 +128,7 @@ static int __maybe_unused exynos4x12_isp_clk_resume(struct device *dev)
+ 
+ 	samsung_clk_restore(ctx->reg_base, NULL, exynos4x12_save_isp,
+ 			    ARRAY_SIZE(exynos4x12_clk_isp_save));
++	exynos4x12_isp_restore_parents(ctx);
+ 	return 0;
+ }
+ 
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-capture.c b/drivers/media/platform/samsung/exynos4-is/fimc-capture.c
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-capture.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-capture.c
+@@ -19,6 +19,7 @@
+ 
+ #include <linux/videodev2.h>
+ #include <media/v4l2-device.h>
++#include <media/v4l2-event.h>
+ #include <media/v4l2-ioctl.h>
+ #include <media/v4l2-mem2mem.h>
+ #include <media/v4l2-rect.h>
+@@ -665,7 +666,7 @@ static void fimc_capture_try_selection(struct fimc_ctx *ctx,
+ 		min_sz = var->min_out_pixsize;
+ 	} else {
+ 		u32 depth = fimc_get_format_depth(sink->fmt);
+-		align_sz = 64/ALIGN(depth, 8);
++		align_sz = depth ? 64 / ALIGN(depth, 8) : 0;
+ 		min_sz = var->min_inp_pixsize;
+ 		min_w = min_h = min_sz;
+ 		max_sc_h = max_sc_v = 1;
+@@ -1357,6 +1358,9 @@ static const struct v4l2_ioctl_ops fimc_capture_ioctl_ops = {
+ 	.vidioc_enum_input		= fimc_cap_enum_input,
+ 	.vidioc_s_input			= fimc_cap_s_input,
+ 	.vidioc_g_input			= fimc_cap_g_input,
++
++	.vidioc_subscribe_event		= v4l2_ctrl_subscribe_event,
++	.vidioc_unsubscribe_event	= v4l2_event_unsubscribe,
+ };
+ 
+ /* Capture subdev media entity operations */
+@@ -1582,7 +1586,7 @@ static int fimc_subdev_get_selection(struct v4l2_subdev *sd,
+ 	struct fimc_ctx *ctx = fimc->vid_cap.ctx;
+ 	const struct fimc_frame *f = &ctx->s_frame;
+ 	struct v4l2_rect *r = &sel->r;
+-	struct v4l2_rect *try_sel;
++	struct v4l2_rect *try_sel = NULL;
+ 
+ 	if (sel->pad == FIMC_SD_PAD_SOURCE)
+ 		return -EINVAL;
+@@ -1602,10 +1606,12 @@ static int fimc_subdev_get_selection(struct v4l2_subdev *sd,
+ 		return 0;
+ 
+ 	case V4L2_SEL_TGT_CROP:
+-		try_sel = v4l2_subdev_state_get_crop(sd_state, sel->pad);
++		if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
++			try_sel = v4l2_subdev_state_get_crop(sd_state, sel->pad);
+ 		break;
+ 	case V4L2_SEL_TGT_COMPOSE:
+-		try_sel = v4l2_subdev_state_get_compose(sd_state, sel->pad);
++		if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
++			try_sel = v4l2_subdev_state_get_compose(sd_state, sel->pad);
+ 		f = &ctx->d_frame;
+ 		break;
+ 	default:
+@@ -1638,7 +1644,7 @@ static int fimc_subdev_set_selection(struct v4l2_subdev *sd,
+ 	struct fimc_ctx *ctx = fimc->vid_cap.ctx;
+ 	struct fimc_frame *f = &ctx->s_frame;
+ 	struct v4l2_rect *r = &sel->r;
+-	struct v4l2_rect *try_sel;
++	struct v4l2_rect *try_sel = NULL;
+ 	unsigned long flags;
+ 
+ 	if (sel->pad == FIMC_SD_PAD_SOURCE)
+@@ -1649,10 +1655,12 @@ static int fimc_subdev_set_selection(struct v4l2_subdev *sd,
+ 
+ 	switch (sel->target) {
+ 	case V4L2_SEL_TGT_CROP:
+-		try_sel = v4l2_subdev_state_get_crop(sd_state, sel->pad);
++		if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
++			try_sel = v4l2_subdev_state_get_crop(sd_state, sel->pad);
+ 		break;
+ 	case V4L2_SEL_TGT_COMPOSE:
+-		try_sel = v4l2_subdev_state_get_compose(sd_state, sel->pad);
++		if (sel->which == V4L2_SUBDEV_FORMAT_TRY)
++			try_sel = v4l2_subdev_state_get_compose(sd_state, sel->pad);
+ 		f = &ctx->d_frame;
+ 		break;
+ 	default:
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-core.c b/drivers/media/platform/samsung/exynos4-is/fimc-core.c
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-core.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-core.c
+@@ -9,6 +9,7 @@
+ #include <linux/module.h>
+ #include <linux/kernel.h>
+ #include <linux/types.h>
++#include <linux/bits.h>
+ #include <linux/errno.h>
+ #include <linux/bug.h>
+ #include <linux/interrupt.h>
+@@ -455,10 +456,20 @@ void fimc_prepare_dma_offset(struct fimc_ctx *ctx, struct fimc_frame *f)
+ 	    f->fmt->color, f->dma_offset.y_h, f->dma_offset.y_v);
+ }
+ 
++#define FIMC_COLORFX_MASK	(BIT(V4L2_COLORFX_NONE)		| \
++				 BIT(V4L2_COLORFX_BW)		| \
++				 BIT(V4L2_COLORFX_SEPIA)	| \
++				 BIT(V4L2_COLORFX_NEGATIVE)	| \
++				 BIT(V4L2_COLORFX_EMBOSS)	| \
++				 BIT(V4L2_COLORFX_ART_FREEZE)	| \
++				 BIT(V4L2_COLORFX_SILHOUETTE)	| \
++				 BIT(V4L2_COLORFX_SET_CBCR))
++
+ static int fimc_set_color_effect(struct fimc_ctx *ctx, enum v4l2_colorfx colorfx)
+ {
+ 	struct fimc_effect *effect = &ctx->effect;
+ 
++	/* keep the switch statement and the bitmask above in sync */
+ 	switch (colorfx) {
+ 	case V4L2_COLORFX_NONE:
+ 		effect->type = FIMC_REG_CIIMGEFF_FIN_BYPASS;
+@@ -596,7 +607,7 @@ int fimc_ctrls_create(struct fimc_ctx *ctx)
+ 
+ 	ctrls->colorfx = v4l2_ctrl_new_std_menu(handler, &fimc_ctrl_ops,
+ 				V4L2_CID_COLORFX, V4L2_COLORFX_SET_CBCR,
+-				~0x983f, V4L2_COLORFX_NONE);
++				~FIMC_COLORFX_MASK, V4L2_COLORFX_NONE);
+ 
+ 	ctrls->colorfx_cbcr = v4l2_ctrl_new_std(handler, &fimc_ctrl_ops,
+ 				V4L2_CID_COLORFX_CBCR, 0, 0xffff, 1, 0);
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.c b/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.c
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.c
+@@ -126,18 +126,6 @@ void fimc_is_hw_set_sensor_num(struct fimc_is *is)
+ 	mcuctl_write(FIMC_IS_SENSORS_NUM, is, MCUCTL_REG_ISSR(3));
+ }
+ 
+-void fimc_is_hw_close_sensor(struct fimc_is *is, unsigned int index)
+-{
+-	if (is->sensor_index != index)
+-		return;
+-
+-	fimc_is_hw_wait_intmsr0_intmsd0(is);
+-	mcuctl_write(HIC_CLOSE_SENSOR, is, MCUCTL_REG_ISSR(0));
+-	mcuctl_write(is->sensor_index, is, MCUCTL_REG_ISSR(1));
+-	mcuctl_write(is->sensor_index, is, MCUCTL_REG_ISSR(2));
+-	fimc_is_hw_set_intgr0_gd0(is);
+-}
+-
+ void fimc_is_hw_get_setfile_addr(struct fimc_is *is)
+ {
+ 	fimc_is_hw_wait_intmsr0_intmsd0(is);
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.h b/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.h
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.h
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-is-regs.h
+@@ -150,7 +150,6 @@ void fimc_is_hw_stream_off(struct fimc_is *is);
+ int fimc_is_hw_set_param(struct fimc_is *is);
+ int fimc_is_hw_change_mode(struct fimc_is *is);
+ 
+-void fimc_is_hw_close_sensor(struct fimc_is *is, unsigned int index);
+ void fimc_is_hw_get_setfile_addr(struct fimc_is *is);
+ void fimc_is_hw_load_setfile(struct fimc_is *is);
+ void fimc_is_hw_subip_power_off(struct fimc_is *is);
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-is.c b/drivers/media/platform/samsung/exynos4-is/fimc-is.c
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-is.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-is.c
+@@ -289,12 +289,12 @@ int fimc_is_cpu_set_power(struct fimc_is *is, int on)
+ 
+ /* Wait until @bit of @is->state is set to @state in the interrupt handler. */
+ int fimc_is_wait_event(struct fimc_is *is, unsigned long bit,
+-		       unsigned int state, unsigned int timeout)
++		       unsigned int state, unsigned int timeout_ms)
+ {
+ 
+ 	int ret = wait_event_timeout(is->irq_queue,
+ 				     !state ^ test_bit(bit, &is->state),
+-				     timeout);
++				     msecs_to_jiffies(timeout_ms));
+ 	if (ret == 0) {
+ 		dev_WARN(&is->pdev->dev, "%s() timed out\n", __func__);
+ 		return -ETIME;
+@@ -320,7 +320,7 @@ int fimc_is_start_firmware(struct fimc_is *is)
+ 		return ret;
+ 
+ 	ret = fimc_is_wait_event(is, IS_ST_A5_PWR_ON, 1,
+-				 msecs_to_jiffies(FIMC_IS_FW_LOAD_TIMEOUT));
++				 FIMC_IS_FW_LOAD_TIMEOUT);
+ 	if (ret < 0)
+ 		dev_err(dev, "FIMC-IS CPU power on failed\n");
+ 
+@@ -615,6 +615,8 @@ static int fimc_is_hw_open_sensor(struct fimc_is *is,
+ 				  struct fimc_is_sensor *sensor)
+ {
+ 	struct sensor_open_extended *soe = (void *)&is->is_p_region->shared;
++	dma_addr_t soe_dma_addr = is->is_dma_p_region +
++					offsetof(struct is_region, shared);
+ 
+ 	fimc_is_hw_wait_intmsr0_intmsd0(is);
+ 
+@@ -638,7 +640,7 @@ static int fimc_is_hw_open_sensor(struct fimc_is *is,
+ 	mcuctl_write(is->sensor_index, is, MCUCTL_REG_ISSR(1));
+ 	mcuctl_write(sensor->drvdata->id, is, MCUCTL_REG_ISSR(2));
+ 	mcuctl_write(sensor->i2c_bus, is, MCUCTL_REG_ISSR(3));
+-	mcuctl_write(is->is_dma_p_region, is, MCUCTL_REG_ISSR(4));
++	mcuctl_write(soe_dma_addr, is, MCUCTL_REG_ISSR(4));
+ 
+ 	fimc_is_hw_set_intgr0_gd0(is);
+ 
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-isp.c b/drivers/media/platform/samsung/exynos4-is/fimc-isp.c
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-isp.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-isp.c
+@@ -323,27 +323,14 @@ static int fimc_isp_subdev_s_power(struct v4l2_subdev *sd, int on)
+ 
+ 		ret = fimc_is_hw_initialize(is);
+ 	} else {
+-		/* Close sensor */
+-		if (!test_bit(IS_ST_PWR_ON, &is->state)) {
+-			fimc_is_hw_close_sensor(is, 0);
+-
+-			ret = fimc_is_wait_event(is, IS_ST_OPEN_SENSOR, 0,
+-						 FIMC_IS_CONFIG_TIMEOUT);
+-			if (ret < 0) {
+-				v4l2_err(sd, "sensor close timeout\n");
+-				return ret;
+-			}
+-		}
+-
+ 		/* SUB IP power off */
+ 		if (test_bit(IS_ST_PWR_SUBIP_ON, &is->state)) {
+ 			fimc_is_hw_subip_power_off(is);
+ 			ret = fimc_is_wait_event(is, IS_ST_PWR_SUBIP_ON, 0,
+ 						 FIMC_IS_CONFIG_TIMEOUT);
+-			if (ret < 0) {
+-				v4l2_err(sd, "sub-IP power off timeout\n");
+-				return ret;
+-			}
++			if (ret < 0)
++				v4l2_warn(sd, "sub-IP power off timeout, forcing CPU power-off\n");
++			ret = 0;
+ 		}
+ 
+ 		fimc_is_cpu_set_power(is, 0);
+diff --git a/drivers/media/platform/samsung/exynos4-is/fimc-lite.c b/drivers/media/platform/samsung/exynos4-is/fimc-lite.c
+--- a/drivers/media/platform/samsung/exynos4-is/fimc-lite.c
++++ b/drivers/media/platform/samsung/exynos4-is/fimc-lite.c
+@@ -1185,7 +1185,7 @@ static int fimc_lite_subdev_s_stream(struct v4l2_subdev *sd, int on)
+ {
+ 	struct fimc_lite *fimc = v4l2_get_subdevdata(sd);
+ 	unsigned long flags;
+-	int ret;
++	int ret = 0;
+ 
+ 	/*
+ 	 * Find sensor subdev linked to FIMC-LITE directly or through
+@@ -1215,11 +1215,11 @@ static int fimc_lite_subdev_s_stream(struct v4l2_subdev *sd, int on)
+ 		flite_hw_capture_stop(fimc);
+ 		spin_unlock_irqrestore(&fimc->slock, flags);
+ 
+-		ret = wait_event_timeout(fimc->irq_queue,
+-				!test_bit(ST_FLITE_OFF, &fimc->state),
+-				msecs_to_jiffies(200));
+-		if (ret == 0)
++		if (!wait_event_timeout(fimc->irq_queue,
++					!test_bit(ST_FLITE_OFF, &fimc->state),
++					msecs_to_jiffies(200)))
+ 			v4l2_err(sd, "s_stream(0) timeout\n");
++
+ 		clear_bit(ST_FLITE_RUN, &fimc->state);
+ 	}
+ 
+diff --git a/drivers/media/platform/samsung/exynos4-is/media-dev.c b/drivers/media/platform/samsung/exynos4-is/media-dev.c
+--- a/drivers/media/platform/samsung/exynos4-is/media-dev.c
++++ b/drivers/media/platform/samsung/exynos4-is/media-dev.c
+@@ -237,7 +237,6 @@ static int __fimc_pipeline_open(struct exynos_media_pipeline *ep,
+ 
+ 	sd = p->subdevs[IDX_SENSOR];
+ 	if (sd == NULL) {
+-		pr_warn("%s(): No sensor subdev\n", __func__);
+ 		/*
+ 		 * Pipeline open cannot fail so as to make it possible
+ 		 * for the user space to configure the pipeline.
+@@ -262,7 +261,6 @@ static int __fimc_pipeline_close(struct exynos_media_pipeline *ep)
+ 	int ret;
+ 
+ 	if (sd == NULL) {
+-		pr_warn("%s(): No sensor subdev\n", __func__);
+ 		return 0;
+ 	}
+ 
+@@ -353,11 +351,11 @@ static int __fimc_pipeline_s_stream(struct exynos_media_pipeline *ep, bool on)
+ 
+ 	return 0;
+ error:
+-	fimc_pipeline_s_power(p, !on);
+-	for (; i >= 0; i--) {
++	for (i--; i >= 0; i--) {
+ 		unsigned int idx = seq[on][i];
+ 		v4l2_subdev_call(p->subdevs[idx], video, s_stream, !on);
+ 	}
++	fimc_pipeline_s_power(p, !on);
+ 	return ret;
+ }

@@ -1,0 +1,37 @@
+--- a/arch/arm/boot/dts/samsung/exynos4412-p4note.dtsi
++++ b/arch/arm/boot/dts/samsung/exynos4412-p4note.dtsi
+@@ -331,6 +331,8 @@
+ 
+ 	panel {
+ 		compatible = "samsung,ltl101al01";
++		/* Panel is mounted upside-down relative to the housing */
++		rotation = <180>;
+ 		pinctrl-0 = <&lvds_nshdn>;
+ 		pinctrl-names = "default";
+ 		power-supply = <&panel_vdd>;
+@@ -669,8 +671,10 @@
+ 		pinctrl-names = "default";
+ 		vdd-supply = <&vdd_sensor_2v8>;
+ 		vddio-supply = <&vdd_sensor_1v8>;
+-		mount-matrix =	"1",  "0",  "0",
+-				"0", "-1",  "0",
++		/* Sensor frame rotated 180° in plane so phosh sensor
++		 * orientation matches panel rotation=180 above. */
++		mount-matrix =	"-1",  "0",  "0",
++				"0",  "1",  "0",
+ 				"0",  "0", "-1";
+ 	};
+ 
+@@ -683,8 +687,10 @@
+ 		pinctrl-names = "default";
+ 		vdd-supply = <&vdd_sensor_2v8>;
+ 		vddio-supply = <&vdd_sensor_1v8>;
+-		mount-matrix =	"1",  "0",  "0",
+-				"0", "-1",  "0",
++		/* Sensor frame rotated 180° in plane so phosh sensor
++		 * orientation matches panel rotation=180 above. */
++		mount-matrix =	"-1",  "0",  "0",
++				"0",  "1",  "0",
+ 				"0",  "0", "-1";
+ 	};
+ };

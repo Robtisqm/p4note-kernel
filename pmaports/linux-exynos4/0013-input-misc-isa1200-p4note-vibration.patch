@@ -1,0 +1,56 @@
+--- a/drivers/input/misc/isa1200.c	2026-12-06 05:19:17.000000000 +0500
++++ b/drivers/input/misc/isa1200.c	2026-12-09 13:26:05.700964989 +0500
+@@ -195,27 +195,39 @@
+ 	/* Make sure to de-assert software reset */
+ 	regmap_write(isa->map, ISA1200_HCTRL2, 0x00);
+ 
+-	/* PLL divisor */
+-	regmap_write(isa->map, ISA1200_HCTRL3,
+-		     ISA1200_HCTRL3_PLLDIV(config->plldiv) |
+-		     ISA1200_HCTRL3_DEFAULT);
+-
+-	/* Frequency */
+-	regmap_write(isa->map, ISA1200_HCTRL4, config->freq);
+-	/* Duty cycle */
+-	regmap_write(isa->map, ISA1200_HCTRL5, config->period >> 1);
+-	/* Period */
+-	regmap_write(isa->map, ISA1200_HCTRL6, config->period);
++	if (isa->clk) {
++		/* PLL divisor */
++		regmap_write(isa->map, ISA1200_HCTRL3,
++			     ISA1200_HCTRL3_PLLDIV(config->plldiv) |
++			     ISA1200_HCTRL3_DEFAULT);
++		/* Frequency */
++		regmap_write(isa->map, ISA1200_HCTRL4, config->freq);
++		/* Duty cycle */
++		regmap_write(isa->map, ISA1200_HCTRL5, config->period >> 1);
++		/* Period */
++		regmap_write(isa->map, ISA1200_HCTRL6, config->period);
++	} else {
++		/*
++		 * External PWM input mode: the vendor driver programs 0 to the
++		 * frequency register and does not touch the PLL/period registers.
++		 */
++		regmap_write(isa->map, ISA1200_HCTRL4, 0);
++	}
+ 
+ 	hctrl0 |= ISA1200_HCTRL0_HAP_ENABLE;
+ 	regmap_write(isa->map, ISA1200_HCTRL0, hctrl0);
+ 
+-	if (isa->clk)
+-		regmap_write(isa->map, ISA1200_HCTRL5, config->duty);
++	/*
++	 * Vendor code writes 0x64 to HCTRL5 after enabling the engine
++	 * ("Duty 0x64 == nForce 90"): no force feedback happens without it.
++	 * This matches the 7.1.1 driver that works on this board.
++	 */
++	regmap_write(isa->map, ISA1200_HCTRL5, 0x64);
+ 
+ 	if (isa->pwm) {
+ 		pwm_get_state(isa->pwm, &state);
+-		state.duty_cycle = config->duty;
++		/* Strength scales the external PWM duty cycle (as in 7.1.1). */
++		pwm_set_relative_duty_cycle(&state, isa->level, 0xffff);
+ 		state.enabled = true;
+ 		pwm_apply_might_sleep(isa->pwm, &state);
+ 	}

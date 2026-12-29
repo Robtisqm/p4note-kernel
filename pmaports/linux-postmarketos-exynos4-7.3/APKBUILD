@@ -1,0 +1,85 @@
+# p4note kernel 7.3.8 for postmarketOS
+# Base recipe: pmaports device/community/linux-postmarketos-exynos4 (r33)
+maintainer="p4note owner"
+pkgname=linux-postmarketos-exynos4
+pkgver=7.3.8
+pkgrel=1
+pkgdesc="Mainline 7.3.8 for Samsung Exynos4 (p4note)"
+arch="armv7"
+_carch="arm"
+_flavor="${pkgname#linux-}"
+url="https://cdn.kernel.org/pub/linux/kernel/v7.x/"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps
+	pmb:cross-native
+	pmb:kconfigcheck-community
+	"
+makedepends="
+	bison
+	clang
+	elfutils-dev
+	findutils
+	flex
+	linux-headers
+	lld
+	llvm
+	openssl-dev
+	pahole
+	perl
+	postmarketos-installkernel
+	python3
+	xz
+	zstd
+"
+
+_config="config-$_flavor.$arch"
+source="
+	https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
+	$_config
+	0001-resolve_btfids-preserve-tag-and-parameter-names-when.patch
+	0002-arm-boot-compressed-raise-frame-limit-atags-to-fdt.patch
+	0004-media-mc-device-fix-ida_free-warning-on-double-unreg.patch
+	0005-exynos4-camera-mr28-drivers.patch
+	0006-media-exynos4-is-fix-isp-input-size.patch
+	0008-driver-core-fw_devlink-do-not-link-to-ancestor-device.patch
+	0009-ASoC-samsung-midas_wm1811-wait-for-FLL1-lock-before-.patch
+	0012-arm-dts-samsung-p4note-7.3.patch
+"
+builddir="$srcdir/linux-$pkgver"
+
+prepare() {
+	default_prepare
+	cp -v "$srcdir/$_config" .config
+}
+
+build() {
+	unset LDFLAGS
+	make ARCH="$_carch" LLVM=1 \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1 ))-postMarketOS"
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+	make zinstall modules_install dtbs_install \
+		ARCH="$_carch" \
+		LLVM=1 \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_PATH="$pkgdir"/boot \
+		INSTALL_MOD_PATH="$pkgdir"/usr \
+		INSTALL_DTBS_PATH="$pkgdir/boot/dtbs"
+
+	install -D "$builddir"/include/config/kernel.release \
+		"$pkgdir/usr/share/kernel/$_flavor/kernel.release"
+}
+
+sha512sums="0cd5712702e22cd123864b41c585f70f20ad02c3439b0a35fb29097b8b54e9426f8431ce254ffefcf6a67f0a82c4916267dac587fca595d0c5675017cd271f4d  linux-7.3.8.tar.xz
+f22099b5f7ccba93610c343d333eb9872f4b854ca1de97f674db48fb8bec6b18a0038c094d8c0cfc30db8d6e7400339464db45d48ef829a20fed1f8c7e819c43  config-postmarketos-exynos4.armv7
+245374b2d41771514774f729b577342f304c83437ef28cdf7b616c4d6421af7b33d72f0cda15ca1e50197019a71b50ef56393954ea4b98988882dd0a21cba5de  0001-resolve_btfids-preserve-tag-and-parameter-names-when.patch
+9e25e13ed843efcd662195e4f146f224ba80a0e7035fdaeb8975a844ea00e14408cc2d7bc18d15a08f45a774530e47a60600ecd50d9819ca602c20d027a24b58  0002-arm-boot-compressed-raise-frame-limit-atags-to-fdt.patch
+4f01ac1ab807368a8b2038ccade2c3612f0644a3cda0657af4f2e54feabd41c4bed7cd96e177adf3142cdc626e8dcbd09e4814d7ce69f86cbefc61d563491b3a  0004-media-mc-device-fix-ida_free-warning-on-double-unreg.patch
+60ec6042af2d7a3c97a106c93857866f07ce4c7c366b2b9ca0c38977cd3b705f171446752e32bc87d8afcc7068c43ecca44d008e3250f827623b305b3a687f13  0005-exynos4-camera-mr28-drivers.patch
+a154e2f8712ce5019eebfa595386ebeb6d0b67c1d84f0dc9ff77f1ae9f95ede4c17856788dfab268a69016e72f8ff4809018204cbde3d32a843201e0163d72a2  0006-media-exynos4-is-fix-isp-input-size.patch
+4592dad0c499b5986ccf7a61f862d7fdd8ace7635742069d348f12135cc9b1772abfb1e6748a68410fc4927259e22d9e270d734b8499134750d6c552065da836  0008-driver-core-fw_devlink-do-not-link-to-ancestor-device.patch
+27725a328b1eef286d3b682152c15b17b0ba005e335b288d912a5c5c96149cb6bc576c6468125c9bc0941efc3eb83103c891d48c51281db4b8613aa02e7cea67  0009-ASoC-samsung-midas_wm1811-wait-for-FLL1-lock-before-.patch
+b95c9c96c39aaa6776c428b0ab2ed1e15065d18750ac59dae45cb481d9fe0e7385bc2fbe1b8655f59cdeeb798d8d9d3906bb8aab436147de2b3cb17119764618  0012-arm-dts-samsung-p4note-7.3.patch
+"

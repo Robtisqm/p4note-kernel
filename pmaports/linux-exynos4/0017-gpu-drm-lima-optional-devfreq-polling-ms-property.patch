@@ -1,0 +1,23 @@
+--- a/drivers/gpu/drm/lima/lima_devfreq.c
++++ b/drivers/gpu/drm/lima/lima_devfreq.c
+@@ -110,6 +110,7 @@
+ 	struct lima_devfreq *ldevfreq = &ldev->devfreq;
+ 	struct dev_pm_opp *opp;
+ 	unsigned long cur_freq;
++	u32 polling_ms;
+ 	int ret;
+ 	const char *regulator_names[] = { "mali", NULL };
+ 
+@@ -149,6 +150,12 @@
+ 	lima_devfreq_profile.initial_freq = cur_freq;
+ 	dev_pm_opp_put(opp);
+ 
++	if (!device_property_read_u32(dev, "samsung,devfreq-polling-ms",
++				      &polling_ms)) {
++		if (polling_ms >= 10 && polling_ms <= 1000)
++			lima_devfreq_profile.polling_ms = polling_ms;
++	}
++
+ 	/*
+ 	 * Setup default thresholds for the simple_ondemand governor.
+ 	 * The values are chosen based on experiments.

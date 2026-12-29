@@ -1,0 +1,37 @@
+--- a/arch/arm/boot/dts/samsung/exynos4412-p4note.dtsi
++++ b/arch/arm/boot/dts/samsung/exynos4412-p4note.dtsi
+@@ -666,6 +666,8 @@
+ 	vusb_a-supply = <&ldo12_reg>;
+ 	vbus-supply = <&smb347_vbus>;
+ 	dr_mode = "peripheral";
++	pinctrl-0 = <&usb_mux_pins &usb_power_pins>;
++	pinctrl-names = "default";
+ 	status = "okay";
+ };
+ 
+@@ -1298,6 +1300,25 @@
+ 		/* 0 = CP, 1 = AP (serial output) */
+ 	};
+ 
++	/*
++	 * Default USB device-mode mux/power state: AP path selected
++	 * (sel0=sel1=1), OTG 5V boost and accessory/OTG enables off.
++	 * OTG host scripts can still override these lines via gpioset.
++	 */
++	usb_mux_pins: usb-mux-pins {
++		samsung,pins = "gpy0-4", "gpy0-5";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-val = <1>;
++	};
++
++	usb_power_pins: usb-power-pins {
++		samsung,pins = "gpx3-5", "gpm4-6", "gpl2-6";
++		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;
++		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
++		samsung,pin-val = <0>;
++	};
++
+ 	main_mic_bias: main-mic-bias-pins {
+ 		samsung,pins = "gpm0-0";
+ 		samsung,pin-function = <EXYNOS_PIN_FUNC_OUTPUT>;

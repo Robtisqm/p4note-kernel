@@ -1,0 +1,18 @@
+--- a/drivers/gpu/drm/exynos/exynos_drm_dpi.c
++++ b/drivers/gpu/drm/exynos/exynos_drm_dpi.c
+@@ -109,6 +109,15 @@
+ 	}
+ 
+ 	drm_connector_helper_add(connector, &exynos_dpi_connector_helper_funcs);
++
++	ret = drm_connector_set_orientation_from_panel(connector, ctx->panel);
++	if (ret) {
++		DRM_DEV_ERROR(ctx->dev,
++			      "failed to set panel orientation: %d\n", ret);
++		drm_connector_cleanup(connector);
++		return ret;
++	}
++
+ 	drm_connector_attach_encoder(connector, encoder);
+ 
+ 	return 0;
